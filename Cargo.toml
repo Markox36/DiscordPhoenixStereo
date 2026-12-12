@@ -1,5 +1,5 @@
 [workspace]
-members = ["shared", "core", "hook", "cli", "macos"]
+members = ["shared", "linux/core", "linux/hook", "linux/cli", "macos"]
 resolver = "2"
 
 [profile.release]

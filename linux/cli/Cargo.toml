@@ -8,5 +8,5 @@ name = "phoenix-stereo"
 path = "src/main.rs"
 
 [dependencies]
-phoenix-stereo-shared = { path = "../shared" }
+phoenix-stereo-shared = { path = "../../shared" }
 phoenix-stereo-linux-core = { path = "../core" }

@@ -1,5 +1,5 @@
 # Exercises the opus_encoder_create/ctl/encode_float detours on the real libdiscord_media_core.so (no Discord needed).
-# PHOENIX_STEREO_FORCE=1 PHOENIX_STEREO_DIR=/tmp/phx LD_PRELOAD=target/release/libphoenix_stereo_hook.so python3 tests/opus_harness.py
+# PHOENIX_STEREO_FORCE=1 PHOENIX_STEREO_DIR=/tmp/phx LD_PRELOAD=target/release/libphoenix_stereo_hook.so python3 linux/tests/opus_harness.py
 # Expect bitrate 510000, vbr 0, signal 3002, max_bw 1105, dtx 0, complexity 10, force_ch 2, 1275-byte stereo CELT packet (TOC 0xfc).
 import ctypes, os, sys, time, struct, math, re
 CORE=os.path.expanduser('~/.config/discord/phoenix-2.0.101321/lib/discord-phoenix/libdiscord_media_core.so')

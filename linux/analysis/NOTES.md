@@ -38,5 +38,5 @@ prints the table above), `prologues.py` (stolen-length check). venv: `python3 -m
   `discord_media` (out-of-process) also links the same library. The hook is active in both and idle in every other process.
 * The hook only affects a process started with it preloaded: quit Discord, then `phoenix-stereo launch`.
 * Verified without Discord: all 8 sites resolve and hook inside a real `discord_media` process; the three Opus detours were
-  exercised through the real libopus (`tests/opus_harness.py`). Not yet exercised: set_codecs, VoiceProcessingStage::configure,
+  exercised through the real libopus (`linux/tests/opus_harness.py`). Not yet exercised: set_codecs, VoiceProcessingStage::configure,
   process_capture and the capture-format consumer (need a live voice session).
