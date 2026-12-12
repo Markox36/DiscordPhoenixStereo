@@ -1,0 +1,8 @@
+[package]
+name = "phoenix-stereo-macos"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "phoenix-stereo-macos"
+path = "src/main.rs"

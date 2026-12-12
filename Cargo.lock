@@ -26,5 +26,9 @@ dependencies = [
 ]
 
 [[package]]
+name = "phoenix-stereo-macos"
+version = "0.1.0"
+
+[[package]]
 name = "phoenix-stereo-shared"
 version = "0.1.0"

@@ -59,6 +59,44 @@ phoenix-stereo uninstall      # restaura el script original de Discord y quita m
 * `PHOENIX_STEREO_DISABLE=1` desactiva el hook. No hay comprobación de actualizaciones ni interruptor remoto.
 * Solo probado en x86-64, Debian 13, PipeWire, Discord Phoenix `2.0.101321`.
 
+## macOS (Apple Silicon, Discord Phoenix 2.0.101321)
+
+`phoenix-stereo-macos` no modifica la app instalada: genera una copia parcheada y
+firmada localmente (identidad «Apple Development» de tu llavero). Solo admite la
+biblioteca exacta de esa build; cualquier otra se rechaza sin tocarla.
+
+```sh
+cargo build --release -p phoenix-stereo-macos
+target/release/phoenix-stereo-macos verify "<Discord.app>/Contents/Frameworks/libdiscord_media_core.dylib"
+target/release/phoenix-stereo-macos patch --app "<Discord.app>" --out ~/phoenix-stereo
+```
+
+Cierra el Discord oficial (Cmd+Q) y abre la copia con
+`open -n ~/phoenix-stereo/Discord.app --args --multi-instance`. Los offsets y su
+función están documentados en `macos/src/patches.rs`.
+
+## Diagnóstico local en macOS (sin parche)
+
+Con Rust, `mpv`, `ffmpeg` y dos dispositivos Patch Cable estéreo a 48 kHz,
+sal de las llamadas y silencia todas las fuentes y monitores de ambos cables.
+Deja activo Pass-Thru. En Discord oficial selecciona **Patch Cable 1** como
+entrada y **Patch Cable 2** como salida. Activa la prueba de micrófono.
+
+```sh
+mkdir -p target
+rustc --edition 2024 -O tests/macos_stereo.rs -o target/macos-stereo
+target/macos-stereo baseline && target/macos-stereo return
+```
+
+La primera prueba mide la entrada virtual y la segunda el retorno de Discord.
+Cada una reproduce 750 Hz a la izquierda y después 1500 Hz a la derecha.
+`STEREO` exige más de 20 dB de separación en ambos sentidos. `SWAPPED` indica
+canales cruzados; `NO SEPARATION`, niveles similares en ambos lados;
+`PARTIAL`, fuga o un canal de salida ausente. Si falta un tono (`INCONCLUSIVE`),
+revisa el enrutamiento y desactiva la supresión de ruido antes de repetir.
+No se guarda audio. Esta prueba no modifica Discord ni verifica lo que recibe
+otra cuenta por la red. Al terminar, detén la prueba y restaura la salida habitual.
+
 ## Cómo funciona
 
 `shared/` (opus, decodificador de prólogos, config) · `core/` (lectura de ELF, resolvedor estructural, rutas) ·
