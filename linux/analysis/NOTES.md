@@ -33,6 +33,12 @@ Capture format in the manager struct: sample_rate u32 @ +0x738, channels u16 @ +
 Tools: `pdis.py` (capstone helpers, .eh_frame_hdr fn bounds, GOT/RELATIVE resolution), `resolve_linux.py` (prototype resolver,
 prints the table above), `prologues.py` (stolen-length check). venv: `python3 -m venv /tmp/ana && /tmp/ana/bin/pip install capstone`.
 
+## Build 2.0.102204
+* Capture channels moved from +0x73c to +0x824 (consumer 0x48f4c40); 0 now means unset and is treated as mono. The resolver
+  anchors on the "capture channels" reason string and reads the offset from the matched `movzx`. The other 7 sites kept their
+  signatures and struct offsets.
+* `pdis.py` and `resolve_linux.py` still hardcode the 2.0.101321 layout.
+
 ## Phase 2 findings
 * On this install the media engine is mapped **in-process** in `discord-phoenix` (log: "PhoenixMediaEngine (rust, linked)");
   `discord_media` (out-of-process) also links the same library. The hook is active in both and idle in every other process.

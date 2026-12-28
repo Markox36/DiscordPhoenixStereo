@@ -6,7 +6,7 @@
 Micro **estéreo real a 510 kbps** + booster de ganancia para el **Discord Phoenix oficial en Linux**, mediante un hook
 `LD_PRELOAD` en `libdiscord_media_core.so`. No parchea binarios ni usa lanzadores de terceros: solo envuelve el script de
 arranque de 58 bytes de Discord (`phoenix-*/Discord`; se guarda el original y `uninstall` lo restaura).
-Probado por el mantenedor en x86-64, Debian 13, PipeWire, Discord Phoenix `2.0.101321`. Como localiza los puntos por estructura
+Probado por el mantenedor en x86-64 con PipeWire: Debian 13 (Discord Phoenix `2.0.101321`) y CachyOS (`2.0.102204`). Como localiza los puntos por estructura
 y no por direcciones, tiene opciones de seguir funcionando tras actualizaciones; `phoenix-stereo check` lo dice al momento.
 
 ## Inicio rápido
@@ -47,7 +47,7 @@ phoenix-stereo uninstall      # restaura el script original de Discord y quita m
 * **Micro mono = dual-mono.** Obtienes la calidad (510 kbps, 20 kHz, sin cortes de silencio) pero no anchura;
   estéreo real necesita una fuente de 2 canales (dos micros, línea, instrumento). `status` lo indica.
 * `PHOENIX_STEREO_DISABLE=1` desactiva el hook. No hay comprobación de actualizaciones ni interruptor remoto.
-* Solo probado en x86-64, Debian 13, PipeWire, Discord Phoenix `2.0.101321`.
+* Solo probado en x86-64 con PipeWire, Discord Phoenix `2.0.101321` y `2.0.102204`.
 
 ## Cómo funciona
 

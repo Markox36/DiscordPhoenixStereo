@@ -11,7 +11,7 @@
 //!   5. `Conn::set_codecs`                 -> `selection.stereo_send = true` (+0x58)
 //!   6. `VoiceProcessingStage::configure`  -> `multi_channel_capture = true` (+0x67b)
 //!   7. `AudioProcessing::process_capture` -> keeps L/R if the APM/Krisp collapses them
-//!   8. capture-format consumer            -> `capture_format.channels` 1 -> 2 (+0x73c)
+//!   8. capture-format consumer            -> capture channels unset/1 -> 2 (offset read from its code)
 //! Config: `~/.config/phoenix-stereo/phoenix_stereo.ini` (polled, edits apply live).
 //! Log/status: `~/.local/state/phoenix-stereo/`.
 
@@ -109,8 +109,8 @@ static LAST_CAPTURE_CH: AtomicU32 = AtomicU32::new(0);
 static LAST_FRAME_BYTES: AtomicU32 = AtomicU32::new(0);
 static LAST_TOC: AtomicU32 = AtomicU32::new(0);
 static LAST_TRUE_STEREO: AtomicBool = AtomicBool::new(true);
-static CAPTURE_SR_OFF: AtomicUsize = AtomicUsize::new(resolve::CAPTURE_SR_OFF);
-static CAPTURE_CH_OFF: AtomicUsize = AtomicUsize::new(resolve::CAPTURE_CH_OFF);
+/// Set by `install_hooks` before the detour that reads it goes live.
+static CAPTURE_CH_OFF: AtomicUsize = AtomicUsize::new(0);
 
 #[inline]
 fn now_ms() -> u64 {
@@ -382,19 +382,18 @@ unsafe extern "C" fn detour_voice_processing_configure(out: *mut u8, stage: *mut
     unsafe { orig!(ORIG_VOICE_PROC_CONFIGURE, FnVoiceProcConfigure)(out, stage, capture_channels, sample_rate_enum) }
 }
 
-/// Capture format lives in the media manager: sample_rate u32 @ +0x738, channels u16 @ +0x73c.
+/// The consumer clamps this u16 to 1..2 and treats 0 (unset) as mono.
 unsafe fn force_capture_stereo_format(this: *mut u8) {
     if this.is_null() || !HotConfig::load().enabled {
         return;
     }
-    let (sr_off, ch_off) = (CAPTURE_SR_OFF.load(Ordering::Relaxed), CAPTURE_CH_OFF.load(Ordering::Relaxed));
-    let sr = unsafe { *(this.add(sr_off) as *const u32) };
+    let ch_off = CAPTURE_CH_OFF.load(Ordering::Acquire);
     let ch_ptr = unsafe { this.add(ch_off) as *mut u16 };
     let prev = unsafe { *ch_ptr };
-    if (8_000..=192_000).contains(&sr) && prev == 1 {
+    if prev < 2 {
         unsafe { *ch_ptr = 2 };
         LAST_CAPTURE_CH.store(2, Ordering::Relaxed);
-        log_line(&format!("capture format: forced channels 1 -> 2 (sr={sr} Hz, off=+{ch_off:#x})"));
+        log_line(&format!("capture format: forced channels {prev} -> 2 (off=+{ch_off:#x})"));
     } else {
         LAST_CAPTURE_CH.store(prev as u32, Ordering::Relaxed);
     }
@@ -593,6 +592,7 @@ fn install_hooks(img: &Image, r: &Resolved) -> Result<usize, String> {
         let stolen = calc_stolen_len(code).ok_or_else(|| format!("{name}: unsupported prologue"))?;
         plan.push((name, va, detour, stolen, slot));
     }
+    CAPTURE_CH_OFF.store(r.capture_ch_off.ok_or("capture channels offset unresolved")?, Ordering::Release);
     for (name, va, detour, stolen, slot) in &plan {
         let target = (img.bias + va) as *mut u8;
         unsafe { inline::install(target, *detour, *stolen, slot) }.map_err(|e| format!("{name}: {e}"))?;

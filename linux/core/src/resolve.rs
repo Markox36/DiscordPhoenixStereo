@@ -10,9 +10,6 @@ use std::collections::BTreeSet;
 use crate::image::Image;
 use crate::pattern::Pat;
 
-pub const CAPTURE_SR_OFF: usize = 0x738;
-pub const CAPTURE_CH_OFF: usize = 0x73c;
-
 pub const OPUS_ENCODER_NEW: &str = "OpusEncoder::new";
 pub const OPUS_ENCODER_CREATE: &str = "opus_encoder_create";
 pub const OPUS_ENCODER_CTL: &str = "opus_encoder_ctl";
@@ -29,6 +26,8 @@ pub struct Entry {
 
 pub struct Resolved {
     pub entries: Vec<Entry>,
+    /// Offset of the `u16` capture channel count in the struct passed to `CAPTURE_CONSUMER`.
+    pub capture_ch_off: Option<usize>,
 }
 
 impl Resolved {
@@ -142,25 +141,41 @@ impl Ctx<'_> {
         unique(hits, "Conn::set_codecs anchor")
     }
 
-    fn consumer(&self) -> Result<u64, String> {
-        // movzx r32, word [this+0x73c] followed by cmp r16, 2 (clamp capture channels to 1..2)
-        let load = Pat::new("0f b7 80&c0 3c 07 00 00");
+    /// Whether the function at `fn_va` has a `lea r64, [rip+d]` pointing at `s`.
+    fn refs_str(&self, fn_va: u64, s: &[u8]) -> bool {
+        let Ok((va, b)) = self.body(fn_va) else { return false };
+        Pat::new("48&fb 8d 05&c7 ?? ?? ?? ??").find_all(b).into_iter().any(|o| {
+            let d = i32::from_le_bytes(b[o + 3..o + 7].try_into().unwrap());
+            self.img.read((va + o as u64 + 7).wrapping_add(d as i64 as u64), s.len()) == Some(s)
+        })
+    }
+
+    /// The consumer and the offset of its channel count.
+    fn consumer(&self) -> Result<(u64, usize), String> {
+        // movzx r32, word [this+off] followed by cmp r16, 2 (clamp capture channels to 1..2), in the
+        // function that reports the "capture channels" restart reason. `off` moves between builds.
+        let load = Pat::new("0f b7 80&c0 ?? ?? ?? ??");
         let clamp = Pat::new("66 83 f8&f8 02");
-        let hits: BTreeSet<u64> = self
+        let hits: BTreeSet<(u64, usize)> = self
             .scan(&load)
             .into_iter()
-            .filter(|&a| {
+            .filter_map(|a| {
                 let o = (a - self.tva) as usize;
-                clamp.find_first(&self.text[o..(o + 0x20).min(self.text.len())]).is_some()
+                let t = &self.text[o..(o + 0x24).min(self.text.len())];
+                // rm == 4 has a SIB byte before the displacement
+                if t[2] & 7 == 4 || clamp.find_first(t).is_none() {
+                    return None;
+                }
+                Some((self.img.fn_start(a)?, u32::from_le_bytes(t[3..7].try_into().unwrap()) as usize))
             })
-            .filter_map(|a| self.img.fn_start(a))
+            .filter(|&(f, _)| self.refs_str(f, b"capture channels"))
             .collect();
         unique(hits, "capture-format consumer anchor")
     }
 }
 
-fn unique(hits: impl IntoIterator<Item = u64>, what: &str) -> Result<u64, String> {
-    let v: Vec<u64> = hits.into_iter().collect();
+fn unique<T: Copy>(hits: impl IntoIterator<Item = T>, what: &str) -> Result<T, String> {
+    let v: Vec<T> = hits.into_iter().collect();
     match v.len() {
         1 => Ok(v[0]),
         0 => Err(format!("{what}: no match")),
@@ -175,6 +190,7 @@ pub fn resolve(img: &Image) -> Resolved {
             entries: [OPUS_ENCODER_NEW, OPUS_ENCODER_CREATE, OPUS_ENCODER_CTL, OPUS_ENCODE_FLOAT, CONN_SET_CODECS, VOICE_PROC_CONFIGURE, APM_PROCESS_CAPTURE, CAPTURE_CONSUMER]
                 .map(|name| Entry { name, addr: e() })
                 .into(),
+            capture_ch_off: None,
         };
     };
     let c = Ctx { img, tva, text };
@@ -194,6 +210,8 @@ pub fn resolve(img: &Image) -> Resolved {
             .copied(),
         "AudioProcessing::process_capture anchor",
     );
+    let consumer = c.consumer();
+    let capture_ch_off = consumer.as_ref().ok().map(|c| c.1);
     let entries = vec![
         Entry { name: OPUS_ENCODER_NEW, addr: new },
         Entry { name: OPUS_ENCODER_CREATE, addr: create },
@@ -202,9 +220,9 @@ pub fn resolve(img: &Image) -> Resolved {
         Entry { name: CONN_SET_CODECS, addr: c.set_codecs() },
         Entry { name: VOICE_PROC_CONFIGURE, addr: vp },
         Entry { name: APM_PROCESS_CAPTURE, addr: apm },
-        Entry { name: CAPTURE_CONSUMER, addr: c.consumer() },
+        Entry { name: CAPTURE_CONSUMER, addr: consumer.map(|c| c.0) },
     ];
-    Resolved { entries }
+    Resolved { entries, capture_ch_off }
 }
 
 #[cfg(test)]
@@ -212,24 +230,50 @@ mod tests {
     use super::*;
     use crate::paths;
 
-    /// Pinned to the build the mapping was derived from; skipped when it is not installed.
-    #[test]
-    fn resolves_phoenix_2_0_101321() {
-        let Some(inst) = paths::find_installs().into_iter().find(|i| i.dir.ends_with("phoenix-2.0.101321")) else { return };
+    /// Pinned to a build mapped by hand; skipped when it is not installed.
+    fn check(build: &str, ch_off: usize, want: [(&str, u64); 8]) {
+        let Some(inst) = paths::find_installs().into_iter().find(|i| i.dir.ends_with(build)) else { return };
         let img = Image::from_file(std::fs::read(&inst.media_core).unwrap()).unwrap();
         let r = resolve(&img);
-        let want = [
-            (OPUS_ENCODER_NEW, 0x45d5500),
-            (OPUS_ENCODER_CREATE, 0x56970a0),
-            (OPUS_ENCODER_CTL, 0x569c8c0),
-            (OPUS_ENCODE_FLOAT, 0x569c750),
-            (CONN_SET_CODECS, 0x473bc60),
-            (VOICE_PROC_CONFIGURE, 0x589fe30),
-            (APM_PROCESS_CAPTURE, 0x5836a60),
-            (CAPTURE_CONSUMER, 0x4655b70),
-        ];
         for (name, addr) in want {
             assert_eq!(r.get(name), Some(addr), "{name}: {:?}", r.entries.iter().find(|e| e.name == name).unwrap().addr);
         }
+        assert_eq!(r.capture_ch_off, Some(ch_off));
+    }
+
+    #[test]
+    fn resolves_phoenix_2_0_101321() {
+        check(
+            "phoenix-2.0.101321",
+            0x73c,
+            [
+                (OPUS_ENCODER_NEW, 0x45d5500),
+                (OPUS_ENCODER_CREATE, 0x56970a0),
+                (OPUS_ENCODER_CTL, 0x569c8c0),
+                (OPUS_ENCODE_FLOAT, 0x569c750),
+                (CONN_SET_CODECS, 0x473bc60),
+                (VOICE_PROC_CONFIGURE, 0x589fe30),
+                (APM_PROCESS_CAPTURE, 0x5836a60),
+                (CAPTURE_CONSUMER, 0x4655b70),
+            ],
+        );
+    }
+
+    #[test]
+    fn resolves_phoenix_2_0_102204() {
+        check(
+            "phoenix-2.0.102204",
+            0x824,
+            [
+                (OPUS_ENCODER_NEW, 0x4871140),
+                (OPUS_ENCODER_CREATE, 0x5e13f70),
+                (OPUS_ENCODER_CTL, 0x5e19790),
+                (OPUS_ENCODE_FLOAT, 0x5e19620),
+                (CONN_SET_CODECS, 0x49e1440),
+                (VOICE_PROC_CONFIGURE, 0x601e480),
+                (APM_PROCESS_CAPTURE, 0x5fb5070),
+                (CAPTURE_CONSUMER, 0x48f4c40),
+            ],
+        );
     }
 }
